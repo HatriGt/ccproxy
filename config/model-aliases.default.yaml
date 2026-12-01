@@ -36,8 +36,11 @@
   name: claude-fable-5-2
 # Effort variants share the same upstream model; effort is forced via
 # payload.override in config.yaml.template (do NOT put (low)/(high) in name).
+# fork: true keeps the native id claude-opus-4-8 routable as well. Claude Code
+# based clients (e.g. T3 Code) fall back to it by name when Opus 5.5 declines.
 - alias: ak-claude-opus-4.8
   name: claude-opus-4-8
+  fork: true
 - alias: ak-claude-opus-4.8-low
   name: claude-opus-4-8
 - alias: ak-claude-opus-4.8-medium
