@@ -394,6 +394,18 @@ def headroom(util, week, scoped, include_scoped: bool = False) -> float:
     return min(gaps) if gaps else 100.0
 
 
+def current_excluded(name: str, f: dict | None = None) -> list[str]:
+    """Excluded-model patterns as stored in the auth file. The management listing
+    does not return them, so f["excluded_models"] is always empty there."""
+    for path in [AUTH_DIR / name, *AUTH_DIR.glob("claude-*.json")]:
+        if path.is_file() and (path.name == name or path.name.endswith(name)):
+            try:
+                return list(json.loads(path.read_text(encoding="utf-8")).get("excluded_models") or [])
+            except Exception:
+                break
+    return list((f or {}).get("excluded_models") or [])
+
+
 def set_excluded_models(name: str, patterns: list[str]) -> None:
     mgmt("PATCH", "/auth-files/fields",
          {"name": name, "excluded_models": patterns or None})
@@ -405,7 +417,7 @@ def sync_model_blocks(st: dict, f: dict, email: str, name: str, scoped) -> None:
     Uses the account's excluded_models (e.g. "*fable*"), so other models keep working."""
     current = st.get("blocked")
     if current is None:
-        current = {p.strip("*") for p in (f.get("excluded_models") or []) if p.startswith("*") and p.endswith("*")}
+        current = {p.strip("*") for p in current_excluded(name, f) if p.startswith("*") and p.endswith("*")}
     want = set()
     for model, p in scoped:
         key = model.lower().replace(" ", "-")
@@ -463,8 +475,13 @@ def sync_plan_blocks(conn: sqlite3.Connection, st: dict, f: dict, email: str, na
             "SELECT pattern, blocked_at, released_at FROM plan_blocks WHERE email=?", (email,)
         )
     }
-    excluded = list(f.get("excluded_models") or [])
+    excluded = current_excluded(name, f)
     now, changed = time.time(), False
+    for pat, (blocked_at, released_at) in rows.items():
+        if blocked_at and not released_at and pat not in excluded:
+            excluded.append(pat)  # recorded block missing from the account: restore it
+            changed = True
+            log(f"{email}: restore model block {pat}")
     for model, seen in not_in_plan(f).items():
         pat = "*" + model.removeprefix("claude-") + "*"
         blocked_at, released_at = rows.get(pat, (None, None))

@@ -8,6 +8,9 @@
   model is only routed to accounts that include it. Other models on that account are
   unaffected. The block is retried once a day (`GUARD_PLAN_BLOCK_RETRY_SECS`, default
   86400) and re-applied if still refused. State is kept in the `plan_blocks` table.
+- **Fix:** the guard read existing model blocks from the management listing, which
+  doesn't include `excluded_models`, so a tracker restart wiped all model blocks.
+  It now reads them from the auth file, and re-applies blocks recorded in `plan_blocks`.
 
 ## 2026-11-15 — per-model blocks, live overview, upgrade
 
