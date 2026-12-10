@@ -428,6 +428,74 @@ def sync_model_blocks(st: dict, f: dict, email: str, name: str, scoped) -> None:
             log(f"{email}: failed to update excluded models: {e}")
 
 
+# Models an account's plan doesn't include (Anthropic answers 429 credits_required,
+# "Usage credits are required for this model"). CLIProxyAPI keeps retrying such an
+# account for that model, so requests randomly fail. Block that model on that
+# account only; retry once every PLAN_BLOCK_RETRY_SECS in case the plan changed.
+PLAN_BLOCK_RETRY_SECS = float(os.environ.get("GUARD_PLAN_BLOCK_RETRY_SECS", "86400"))
+
+
+def _plan_db(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS plan_blocks (email TEXT, pattern TEXT, blocked_at REAL,"
+        " released_at REAL, PRIMARY KEY (email, pattern))"
+    )
+
+
+def not_in_plan(f: dict) -> dict[str, float]:
+    """model -> observed epoch, for models whose last response was credits_required.
+    That response carries only Credits-* headers and no 5h status."""
+    out = {}
+    for model, q in (f.get("model_quotas") or {}).items():
+        keys = {k.lower() for k in ((q or {}).get("signals") or {})}
+        if any(k.endswith("credits-exhausted-included") for k in keys) and not any(
+            k.endswith("5h-status") for k in keys
+        ):
+            out[model] = _parse_ts(q.get("observed_at") or "") or 0.0
+    return out
+
+
+def sync_plan_blocks(conn: sqlite3.Connection, st: dict, f: dict, email: str, name: str) -> None:
+    _plan_db(conn)
+    rows = {
+        p: (b, r)
+        for p, b, r in conn.execute(
+            "SELECT pattern, blocked_at, released_at FROM plan_blocks WHERE email=?", (email,)
+        )
+    }
+    excluded = list(f.get("excluded_models") or [])
+    now, changed = time.time(), False
+    for model, seen in not_in_plan(f).items():
+        pat = "*" + model.removeprefix("claude-") + "*"
+        blocked_at, released_at = rows.get(pat, (None, None))
+        if pat in excluded or (released_at and seen <= released_at):
+            continue  # already blocked, or this rejection predates our retry
+        excluded.append(pat)
+        conn.execute(
+            "INSERT OR REPLACE INTO plan_blocks VALUES (?,?,?,NULL)", (email, pat, now)
+        )
+        changed = True
+        log(f"{email}: BLOCK model {pat} (not in this account's plan: credits_required)")
+    for pat, (blocked_at, released_at) in rows.items():
+        if blocked_at and not released_at and now - blocked_at >= PLAN_BLOCK_RETRY_SECS and pat in excluded:
+            excluded.remove(pat)
+            conn.execute(
+                "UPDATE plan_blocks SET released_at=? WHERE email=? AND pattern=?", (now, email, pat)
+            )
+            changed = True
+            log(f"{email}: retry model {pat} (plan block expired; re-blocks if still refused)")
+    conn.commit()
+    if not changed:
+        return
+    try:
+        set_excluded_models(name, sorted(set(excluded)))
+        f["excluded_models"] = sorted(set(excluded))
+        if st.get("blocked") is not None:  # keep sync_model_blocks' view in step
+            st["blocked"] = {p.strip("*") for p in excluded if p.startswith("*") and p.endswith("*")}
+    except Exception as e:
+        log(f"{email}: failed to update excluded models: {e}")
+
+
 def resolve_file(files: list[dict], email: str) -> dict | None:
     email = email.lower()
     for f in files:
@@ -514,6 +582,10 @@ def tick(conn: sqlite3.Connection) -> None:
         if st is None:
             last, last_ts = load_reading(conn, email)
             st = _STATE[email] = {"next": 0.0, "backoff": 0.0, "last": last, "last_ts": last_ts, "tried": 0.0}
+        try:
+            sync_plan_blocks(conn, st, f, email, name)
+        except Exception as e:
+            log(f"{email}: plan-block check failed: {e}")
         now = time.time()
         burst = 0.0
         if st["last_ts"]:

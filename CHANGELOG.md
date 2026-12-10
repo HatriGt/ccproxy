@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-10
+
+- **Guard: auto-block models not in an account's plan.** When Anthropic answers
+  `429 credits_required` ("Usage credits are required for this model"), the guard
+  adds that model (e.g. `*fable-5-1*`) to the account's `excluded_models`, so the
+  model is only routed to accounts that include it. Other models on that account are
+  unaffected. The block is retried once a day (`GUARD_PLAN_BLOCK_RETRY_SECS`, default
+  86400) and re-applied if still refused. State is kept in the `plan_blocks` table.
+
 ## 2026-11-15 — per-model blocks, live overview, upgrade
 
 - **Per-model weekly limits block only that model** on the account (via the
