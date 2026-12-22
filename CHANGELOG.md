@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22
+
+- **Opus 5.6** aliases: `ak-claude-opus-5.6` / `ak-claude-opus-5-6`, each with `-low`, `-medium`, `-high`; native `claude-opus-5-6` also routable (fork).
+
 ## 2026-12-10
 
 - **Guard: auto-block models not in an account's plan.** When Anthropic answers

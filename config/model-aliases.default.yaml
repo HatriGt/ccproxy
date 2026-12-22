@@ -26,6 +26,24 @@
   name: claude-opus-5-5
 - alias: ak-claude-opus-5-5-high
   name: claude-opus-5-5
+# Opus 5.6, both spellings, all efforts. fork: true keeps native claude-opus-5-6 routable.
+- alias: ak-claude-opus-5.6
+  name: claude-opus-5-6
+  fork: true
+- alias: ak-claude-opus-5.6-low
+  name: claude-opus-5-6
+- alias: ak-claude-opus-5.6-medium
+  name: claude-opus-5-6
+- alias: ak-claude-opus-5.6-high
+  name: claude-opus-5-6
+- alias: ak-claude-opus-5-6
+  name: claude-opus-5-6
+- alias: ak-claude-opus-5-6-low
+  name: claude-opus-5-6
+- alias: ak-claude-opus-5-6-medium
+  name: claude-opus-5-6
+- alias: ak-claude-opus-5-6-high
+  name: claude-opus-5-6
 - alias: ak-claude-sonnet-5
   name: claude-sonnet-5
 - alias: ak-claude-fable-5-low
